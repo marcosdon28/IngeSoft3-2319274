@@ -68,4 +68,41 @@ describe('crearApi — el cliente HTTP entra desde afuera', () => {
     expect(await api.categorias.eliminar(3)).toBeNull()
     expect(fetchImpl).toHaveBeenCalledWith('/api/categorias/3', expect.objectContaining({ method: 'DELETE' }))
   })
+
+  // El CONTRATO de cada operación con la API: ruta, método y cuerpo. Vitest 2 daba
+  // estas funciones por cubiertas porque la línea se DEFINÍA al crear el cliente;
+  // vitest 4 mira si la función se EJECUTÓ, y ninguno de los tests de arriba las
+  // llamaba. Si alguien cambia una ruta o un método sin querer, esto se pone rojo.
+  it.each([
+    ['crear una categoría', (api) => api.categorias.crear('Bebidas'), '/api/categorias', 'POST', { nombre: 'Bebidas' }],
+    ['crear un producto', (api) => api.productos.crear({ sku: 'BEB-001', precio: 10 }), '/api/productos', 'POST', { sku: 'BEB-001', precio: 10 }],
+    ['actualizar un producto', (api) => api.productos.actualizar(4, { activo: false }), '/api/productos/4', 'PATCH', { activo: false }],
+    ['listar movimientos', (api) => api.movimientos.listar(), '/api/movimientos', undefined, undefined],
+  ])('%s le pide a la API la ruta y el método correctos', async (_, llamar, urlEsperada, metodo, cuerpo) => {
+    // Arrange: el doble actúa como MOCK — el assert mira qué se le pidió
+    const fetchImpl = vi.fn().mockResolvedValue(respuesta({ cuerpo: {} }))
+    const api = crearApi(fetchImpl)
+    // Act
+    await llamar(api)
+    // Assert
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, opciones] = fetchImpl.mock.calls[0]
+    expect(url).toBe(urlEsperada)
+    expect(opciones.method).toBe(metodo)            // undefined = GET, el default de fetch
+    expect(opciones.body === undefined ? undefined : JSON.parse(opciones.body)).toEqual(cuerpo)
+  })
+
+  it('sin un cliente propio usa el fetch del navegador', async () => {
+    // Arrange: reemplazo el fetch GLOBAL, que es lo que usa la app real (`export const api`)
+    const fetchGlobal = vi.fn().mockResolvedValue(respuesta({ cuerpo: [] }))
+    vi.stubGlobal('fetch', fetchGlobal)
+    try {
+      // Act
+      await crearApi().categorias.listar()
+      // Assert
+      expect(fetchGlobal).toHaveBeenCalledWith('/api/categorias', expect.any(Object))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
