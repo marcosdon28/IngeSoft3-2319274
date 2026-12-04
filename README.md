@@ -95,6 +95,17 @@ curl "$(terraform output -raw api_url)/health"
 terraform destroy                                          # al terminar: las horas gratuitas son del workspace
 ```
 
+### Seguridad y observabilidad (TP9)
+
+- **Dependabot** (`.github/dependabot.yml`: `pip`, `npm` y `github-actions`, semanal), **CodeQL**
+  (configuración por defecto: Python, JavaScript y los workflows) y **push protection**: todo en la
+  pestaña *Security* del repositorio.
+- **Producción observada desde afuera** por un monitor de UptimeRobot sobre `/health` de la api de
+  PROD (acepta GET y HEAD); se prende para el ejercicio y se pausa, porque cada chequeo la mantiene
+  despierta y las horas gratuitas son del workspace.
+- **Y desde adentro** por Sentry, en el back y en el front: `SENTRY_DSN` está sólo en el servicio de
+  producción; el DSN del front va en el código porque sólo sirve para enviar eventos.
+
 ### Levantarlo sin el código, desde el registry
 
 Las imágenes están publicadas en GitHub Container Registry. Con sólo el compose y el `.env` alcanza:
@@ -170,6 +181,8 @@ Planificación y tablero: **[IngSoft3 — Inventario DevOps](https://github.com/
 | TP5 | Testing en el pipeline: unit tests, coverage y umbral | [`v5.0.0`](https://github.com/marcosdon28/IngeSoft3-2319274/releases/tag/v5.0.0) |
 | TP6 | CD: environments, aprobaciones y Render + Neon | [`v6.0.0`](https://github.com/marcosdon28/IngeSoft3-2319274/releases/tag/v6.0.0) |
 | TP7 | La imagen como unidad de release + integración y e2e | [`v7.0.0`](https://github.com/marcosdon28/IngeSoft3-2319274/releases/tag/v7.0.0) |
+| TP8 | Infraestructura como código: `preprod` con Terraform | [`v8.0.0`](https://github.com/marcosdon28/IngeSoft3-2319274/releases/tag/v8.0.0) |
+| TP9 | DevSecOps + observabilidad + continuous feedback | [`v9.0.0`](https://github.com/marcosdon28/IngeSoft3-2319274/releases/tag/v9.0.0) |
 
 Cada práctico se cierra con su tag y su release: el tag marca el commit exacto con el que quedó
 entregado.
