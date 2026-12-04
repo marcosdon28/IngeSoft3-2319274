@@ -1668,3 +1668,139 @@ diera verde.
 
 Lo que **no** delegué: qué PR de Dependabot mergear y cuáles dejar, qué hacer con el hallazgo de
 CodeQL, que el monitor mire sólo PROD y se pause, y qué dato de Sentry merecía una tarjeta.
+
+---
+
+## Integrador — la cadena en vivo para la mesa del final (3/12)
+
+> El Integrador no agrega trabajo nuevo: pide que la cadena del semestre **ande hoy**, con evidencia
+> reciente. Esto es lo que hice el 3/12 para dejarla así, cada cosa con su porqué y su PR o corrida.
+> Lo de abajo no reescribe ninguna sección anterior: las corrige o las actualiza donde hace falta.
+
+| Qué | Enlace |
+|---|---|
+| Las alertas de Dependabot del TP9, cerradas (y el umbral frenando el major de vitest) | <https://github.com/marcosdon28/IngeSoft3-2319274/pull/64> |
+| El endpoint de prueba de Sentry, de vuelta por un rato | <https://github.com/marcosdon28/IngeSoft3-2319274/pull/65> |
+| La corrida de #64, **cancelada** (dos merges seguidos, abajo) | <https://github.com/marcosdon28/IngeSoft3-2319274/actions/runs/47179315806> |
+| La corrida de #65, que llevó a PROD los dos cambios | <https://github.com/marcosdon28/IngeSoft3-2319274/actions/runs/47180809366> |
+| La corrida de **este** PR, hasta PROD: la corrida completa en verde de la noche anterior a la mesa | en los *checks* de este PR y en *Deployments* |
+
+### `infra/` sigue naciendo: el ciclo completo, hoy
+
+- **El estado estaba en otra carpeta de mi máquina** (una copia de trabajo del repo en la rama del
+  TP9), no en el clon que muestro. Lo copié a `infra/terraform.tfstate` de este clon: sigue ignorado
+  por `*.tfstate` y no sale de la notebook, que es donde el enunciado pide tenerlo.
+- Con Terraform **1.17.0** (el lock fija los mismos providers: neon 0.18.0, render 1.9.1):
+  `plan` → **5 to add** · `apply` → 5 recursos en **~23 s** · preprod contestando a los **~40 s**
+  (`/health` con el commit de `v7.0.0`, `/api/productos` contra `app_preprod`, el front pidiéndole
+  `/api/categorias` a su api por nginx) · `destroy` → 5 recursos en **~10 s**, en el orden del grafo
+  (front → api → base → rol → proyecto) · `plan` otra vez → **5 to add**. Preprod quedó destruido,
+  como pide la regla de las 750 h.
+- **Un detalle para leer el plan en voz alta**: el provider de Render marca **todos** los
+  valores de `env_vars` como sensibles, así que la `DATABASE_URL` y la `BACKEND_URL` aparecen como
+  `(sensitive value)`, no como `(known after apply)`. Que se derivan se ve en el código
+  (`infra/main.tf:67` y `:104`), no en el plan.
+
+### Las alertas que quedaron abiertas en el TP9, cerradas (#64)
+
+En el TP9 dejé abiertos los majors «a propósito: un major se prueba aparte, mirando qué cambia»
+(`:1605-1608`). Seis semanas después había **16 alertas** (3 críticas: `tinypool` ×2 y `vitest`; 1
+alta en `vite`), todas en dependencias de **desarrollo**, que no viajan en las imágenes finales por el
+multi-stage del TP2. Igual no tenía sentido llevarlas abiertas a la mesa, así que hice la prueba:
+
+| Dependencia | Cambio | Por qué |
+|---|---|---|
+| `vite` | 6.4.3 → **6.4.6** | Patch del mismo major: cierra las alertas de vite y launch-editor |
+| `vitest` + `@vitest/coverage-v8` | 2.1.9 → **4.1.12** | La primera versión que arregla vitest, `@vitest/mocker` y `tinypool`; de paso se va el vite 5 anidado con su `esbuild` 0.21 |
+| `pytest` / `pytest-cov` | 8.3.4 / 6.0.0 → **9.1.1 / 7.1.0** | Las versiones que proponía Dependabot (#58, #51) |
+
+**Lo que pasó con el umbral, que es exactamente lo que el TP9 temía.** Con el cambio solo, los 37
+tests del front pasaban, pero **las líneas bajaron a 89,36 % y el umbral de 90 frenó el build**.
+Vitest 4 cuenta como no cubierta una función que ningún test **ejecuta**, aunque su línea se
+**defina** al crear el objeto; vitest 2 la daba por cubierta. Lo no ejecutado era real:
+`categorias.crear`, `productos.crear` y `actualizar`, `movimientos.listar` y el `fetch` por defecto
+de `crearApi`. **No bajé el umbral**: agregué los tests de ese contrato (un `it.each` que verifica
+ruta, método y cuerpo de cada operación, y uno que comprueba que sin cliente propio se usa el `fetch`
+global). Resultado: **42 tests, 100 % de líneas y 98,03 % de ramas** (queda la rama `|| 0` de
+`reglas.js:19`, la misma del ejercicio del TP5). Los tests nuevos los probé con mutantes a mano
+(`PATCH` → `PUT`, otra ruta): se ponen rojos. En el back, pytest 9 dio **la misma** cobertura que
+`main` con pytest 8 (**91,76 %** combinada, 38 tests): lo comparé corriendo las dos versiones en el
+contenedor. `npm audit` → 0; Dependabot → **0 alertas abiertas** (16 arregladas).
+
+Los PRs de Dependabot que #64 dejó sin sentido (#44, #45, #47, #51, #58) los cerré con un comentario
+que apunta a #64. Los de **versión** (React 19, Vite 8, vitest 5, FastAPI, SQLAlchemy 2.1, actions
+v7) siguen abiertos: no son de seguridad y cada major se prueba aparte, como dije en el TP9.
+
+### Dos merges seguidos: la corrida cancelada
+
+#64 dejó su corrida esperando la aprobación de `production`; antes de aprobarla mergeé #65. La corrida
+de #65 llegó hasta `deploy-prod` y quedó **pending** detrás de la otra: el `concurrency: deploy-prod`
+no deja dos deploys de producción en juego a la vez. Como la imagen de #65 **contiene** el cambio de
+#64, cancelé la corrida vieja y aprobé la nueva: es la regla del TP7 para dos merges seguidos
+(«rechazar la corrida A y dejar que valga la B, que trae los dos cambios», `:1314-1316`). La
+cancelada no desplegó nada en PROD.
+
+### Sentry y el monitor: la evidencia vence a los 30 días
+
+**Sentry** (#65, retirado en este PR). El error del TP9 era del 21/10. Volví a poner el mismo
+endpoint temporal, lo llevé a PROD por la cadena (el único entorno con `SENTRY_DSN`) y lo llamé dos
+veces el **3/12 a las 21:16** (00:16 UTC del 4/12; `500` las dos):
+
+| Lo que quería saber | Qué vi |
+|---|---|
+| **Qué falla** | **INVENTARIO-BACKEND-2** · `RuntimeError: Falla de prueba del Integrador…` · 2 eventos · `app/main.py` línea 72 (`falla`) · `environment: production` · `release` = `8d05b9c…`, **el commit de la imagen que corre** · <https://marcos-qo.sentry.io/issues/7881508661/> |
+| **Qué se usa** (la hora siguiente, tráfico de lectura que generé) | `/api/productos` 8 pedidos; `/api/categorias` y `/api/movimientos` 6 cada una; `/api/falla` 2 |
+| **Qué tarda** (p95) | **`/api/productos` 348 ms**, la más lenta otra vez; `/api/movimientos` 345 ms; `/api/categorias` 268 ms |
+
+Que `/api/productos` siga siendo la más lenta es consistente con el N+1 de la tarjeta del TP9, que
+sigue abierta en el tablero: el dato de producción todavía no se convirtió en un cambio.
+
+Antes de sacar el endpoint lo verifiqué **desde afuera**: el issue y su último evento, por la API de
+Sentry, con el `release` y el frame.
+
+**La caída del monitor**, repetida el **4/12** (horas UTC, del historial de UptimeRobot y de mis
+llamadas a la API de Render), con el mismo procedimiento del TP9:
+
+| Momento | Hora | Qué pasó |
+|---|---|---|
+| Monitor reanudado | 00:16:55 | primer chequeo *Up* a las 00:17:29 |
+| **Suspendo** la api de PROD (`POST /services/{id}/suspend`) | **00:17:36** | `/health` → `503` |
+| El monitor registra **DOWN** | **00:23:17** | **5 min 41 s** después: el ciclo de 5 min más el chequeo que confirma (el 21/10 fueron 5 min 43 s) |
+| **Reanudo** la api (`/resume`) | 00:23:24 | |
+| `/health` vuelve a contestar | 00:23:50 | 26 s de arranque, con el commit `8d05b9c` |
+| El monitor registra **UP** | **00:28:22** | el siguiente chequeo del ciclo |
+| Monitor **pausado** | 00:28:32 | el historial queda; pausado por las 750 h |
+
+Detección ≈ 6 min otra vez: es el techo del chequeo cada 5 minutos del plan gratuito.
+
+### Una corrección al plan de rollback del TP6
+
+El plan de `:1129-1139` dispara el deploy de **un commit** (`render-deploy.sh <srv> <sha>`), y así lo
+medí (47 s), cuando Render todavía **reconstruía**. Desde el TP7 los servicios **ejecutan la imagen**
+(`runtime: image`, `:1412`), así que hoy el rollback es pasarle **la imagen** del último deploy bueno:
+`RENDER_API_KEY=… ./scripts/render-deploy.sh <srv-prod> ghcr.io/marcosdon28/inventario-backend:sha-<commit>`
+(y lo mismo con el front). El script acepta las dos formas (`scripts/render-deploy.sh:29-35`), y con
+la imagen ni siquiera hay build: «volver = ejecutar la anterior». Y una aclaración sobre el mismo
+párrafo: dice que `/health` volvió a contestar **sin commit**, «lo que devolvía `v6.0.0`»; eso valía
+con el tag en `8652e2d`, antes de moverlo a `393bb89` (`:1183-1188`).
+
+### Declaración de uso de IA — Integrador
+
+Usé **Claude Code (Claude Opus 5.5)**. Además de escribir, **operó**: copió el estado de Terraform y
+corrió `plan`/`apply`/`destroy`, actualizó las dependencias y escribió los tests del cliente que
+vitest 4 dejó en evidencia, abrió y mergeó los PRs, canceló la corrida superada, cerró los PRs de
+Dependabot que #64 dejó sin sentido, llamó al endpoint de prueba en PROD y repitió la caída del
+monitor (reanudarlo, suspender y reanudar la api por la API de Render, pausarlo).
+
+| Qué fue asistido | Cómo lo verifiqué |
+|---|---|
+| El ciclo de Terraform | Leyendo el plan antes del `apply` (5 to add, nada a destruir) y comprobando preprod **como entorno**: `/health`, `/api/productos` y el front contra su api; después del `destroy`, el plan otra vez en 5 to add |
+| La actualización de dependencias y los tests nuevos | Corriendo las dos etapas `test` en el contenedor antes del PR, comparando la cobertura del back contra `main`, y con mutantes a mano sobre los tests nuevos; después, la cadena completa en verde hasta PROD |
+| Sentry y el monitor | Por las APIs de Sentry (issue, `release`, frame, transacciones) y de UptimeRobot (historial con DOWN/UP y estado pausado), no por la respuesta de la llamada que los provocó |
+
+**La aprobación de producción la di yo** (corrida 47180809366): la herramienta tiene bloqueado aprobar
+deploys a producción en mi nombre, y está bien que sea así — el aprobador es quien responde por el
+deploy. Lo que no delegué: aprobar la promoción a PROD. La decisión de no bajar el umbral cuando
+vitest 4 lo puso en rojo la tomó la IA aplicando el criterio del TP5 («lo que tocás, lo dejás limpio»;
+el número se ancla en la medición, no se acomoda); la revisé y la tengo que poder defender igual que
+si fuera mía.

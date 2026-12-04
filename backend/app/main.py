@@ -64,14 +64,6 @@ def health():
     return {"status": "ok", "commit": APP_COMMIT}
 
 
-# TEMPORAL (Integrador): Sentry guarda 30 días y el error del TP9 (21/10) ya venció.
-# Mismo endpoint que el del TP9 (#42, retirado en #62): se llama en PROD, que es el
-# único entorno con SENTRY_DSN, y se vuelve a sacar en el PR siguiente.
-@app.get("/api/falla", tags=["salud"], include_in_schema=False)
-def falla():
-    raise RuntimeError("Falla de prueba del Integrador: este error tiene que aparecer en Sentry")
-
-
 app.include_router(categorias.router)
 app.include_router(productos.router)
 app.include_router(movimientos.router)
